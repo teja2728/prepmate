@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import { useDropzone } from 'react-dropzone'
 import { 
@@ -164,10 +164,18 @@ const ResumeAnalyzer = () => {
         )}
       </div>
 
-      {/* Upload Section */}
-      {!hasResume && (
-        <div className="card">
-          <div className="card-content">
+      {/* Upload Section - Always visible */}
+      <div className="card">
+        <div className="card-header">
+          <h3 className="card-title flex items-center">
+            <Upload className="w-5 h-5 mr-2 text-primary-500" />
+            {hasResume ? 'Upload New Resume' : 'Upload Resume'}
+          </h3>
+          <p className="card-description">
+            {hasResume ? 'Replace your current resume with a new one' : 'Upload your resume for AI-powered analysis'}
+          </p>
+        </div>
+        <div className="card-content">
             <div
               {...getRootProps()}
               className={`
@@ -231,9 +239,8 @@ const ResumeAnalyzer = () => {
                 </button>
               </div>
             )}
-          </div>
         </div>
-      )}
+      </div>
 
       {/* Analysis Results */}
       {hasResume && (

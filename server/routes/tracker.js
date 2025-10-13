@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const auth = require('../middleware/auth');
 const router = express.Router();
@@ -7,6 +8,15 @@ const router = express.Router();
 router.get('/:userId?', auth, async (req, res) => {
   try {
     const userId = req.params.userId || req.user._id;
+    
+    // Validate ObjectId
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid User ID format'
+      });
+    }
+    
     const user = await User.findById(userId);
 
     if (!user) {
@@ -280,6 +290,15 @@ router.post('/complete-task', auth, async (req, res) => {
 router.get('/analytics/:userId?', auth, async (req, res) => {
   try {
     const userId = req.params.userId || req.user._id;
+    
+    // Validate ObjectId
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid User ID format'
+      });
+    }
+    
     const user = await User.findById(userId);
 
     if (!user) {

@@ -81,6 +81,25 @@ const userSchema = new mongoose.Schema({
       type: Date,
       default: Date.now
     }
+  }],
+  questionsHistory: [{
+    companyName: String,
+    jobRole: String,
+    jobDescription: String,
+    questions: [{
+      question: String,
+      type: String,
+      category: String,
+      difficulty: String,
+      hints: [String],
+      expectedApproach: String,
+      tags: [String]
+    }],
+    generatedAt: {
+      type: Date,
+      default: Date.now
+    },
+    totalQuestions: Number
   }]
 }, {
   timestamps: true

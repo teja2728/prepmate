@@ -3,7 +3,16 @@ const { GoogleGenerativeAI } = require('@google/generative-ai');
 class GeminiService {
   constructor() {
     this.genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    this.model = this.genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    // Use gemini-2.5-flash - Latest stable model compatible with current SDK
+    this.model = this.genAI.getGenerativeModel({ 
+      model: "gemini-2.5-flash",
+      generationConfig: {
+        temperature: 0.7,
+        topK: 40,
+        topP: 0.95,
+        maxOutputTokens: 8192,
+      }
+    });
   }
 
   async analyzeResume(resumeText) {
@@ -159,11 +168,12 @@ class GeminiService {
     try {
       const prompt = `
         Generate a daily ${type} challenge for placement preparation with ${difficulty} difficulty.
-        
+
         Return JSON format:
         {
           "title": "challenge title",
           "description": "brief description",
+          "type": "${type}",
           "question": "main question/problem",
           "options": ["option1", "option2", "option3", "option4"], // for MCQ
           "correctAnswer": "correct answer",
@@ -173,16 +183,32 @@ class GeminiService {
           "timeLimit": "time in minutes",
           "points": "points for completion"
         }
-        
+
         Types: technical, coding, aptitude, hr, behavioral
       `;
 
       const result = await this.model.generateContent(prompt);
       const response = await result.response;
       const text = response.text();
-      
+
       try {
-        return JSON.parse(text);
+        // Try to parse JSON directly first
+        let parsedData = JSON.parse(text);
+
+        // Ensure type is included
+        if (!parsedData.type) {
+          parsedData.type = type;
+        }
+
+        // Convert string numbers to actual numbers for timeLimit and points
+        if (parsedData.timeLimit && typeof parsedData.timeLimit === 'string') {
+          parsedData.timeLimit = parseInt(parsedData.timeLimit) || 15;
+        }
+        if (parsedData.points && typeof parsedData.points === 'string') {
+          parsedData.points = parseInt(parsedData.points) || 10;
+        }
+
+        return parsedData;
       } catch (parseError) {
         return this.parseChallenge(text);
       }
@@ -229,6 +255,104 @@ class GeminiService {
     } catch (error) {
       console.error('Gemini sentence improvement error:', error);
       throw new Error('Failed to improve sentence');
+    }
+  }
+
+  async generatePreviousYearQuestions(companyName, jobDescription = '', jobRole = 'Software Engineer') {
+    try {
+      const prompt = `
+        Generate realistic previous year interview questions for ${companyName} company.
+        
+        Job Role: ${jobRole}
+        ${jobDescription ? `Job Description: ${jobDescription}` : ''}
+        
+        Generate 20 questions covering:
+        - 8 Technical questions (DSA, System Design, Core CS concepts)
+        - 5 Company-specific questions (culture, values, products)
+        - 4 Behavioral questions (STAR format scenarios)
+        - 3 HR questions (salary, notice period, relocation)
+        
+        Return as JSON array:
+        [
+          {
+            "question": "question text",
+            "type": "technical|behavioral|hr|company",
+            "category": "specific category like DSA, System Design, etc.",
+            "difficulty": "easy|medium|hard",
+            "hints": ["hint1", "hint2"],
+            "expectedApproach": "brief approach to answer",
+            "tags": ["relevant tags"]
+          }
+        ]
+        
+        Make questions realistic and company-appropriate based on ${companyName}'s interview patterns.
+      `;
+
+      const result = await this.model.generateContent(prompt);
+      const response = await result.response;
+      const text = response.text();
+      
+      try {
+        // Try to extract JSON from markdown code blocks if present
+        const jsonMatch = text.match(/```json\n([\s\S]*?)\n```/) || text.match(/```\n([\s\S]*?)\n```/);
+        const jsonText = jsonMatch ? jsonMatch[1] : text;
+        return JSON.parse(jsonText);
+      } catch (parseError) {
+        return this.parsePYQFromText(text, companyName);
+      }
+    } catch (error) {
+      console.error('Gemini PYQ generation error:', error);
+      throw new Error('Failed to generate previous year questions');
+    }
+  }
+
+  async generateResourceRecommendations(missingSkills = [], targetRole = 'Software Developer') {
+    try {
+      const prompt = `
+        Generate learning resource recommendations for a ${targetRole} candidate who needs to learn:
+        
+        Missing Skills: ${missingSkills.join(', ')}
+        
+        For each skill, provide:
+        - Best online courses (with platform names)
+        - Free YouTube channels/playlists
+        - Documentation and official resources
+        - Practice platforms
+        - Estimated learning time
+        - Learning path order
+        
+        Return as JSON:
+        {
+          "learningPath": ["skill1", "skill2", "skill3"],
+          "resources": {
+            "skillName": {
+              "courses": [{"name": "course name", "platform": "platform", "url": "url", "duration": "duration", "level": "beginner|intermediate|advanced"}],
+              "videos": [{"title": "video title", "channel": "channel name", "url": "url"}],
+              "documentation": [{"name": "doc name", "url": "url"}],
+              "practice": [{"name": "platform name", "url": "url", "description": "what to practice"}],
+              "estimatedTime": "time to learn",
+              "priority": "high|medium|low"
+            }
+          },
+          "totalEstimatedTime": "total time needed",
+          "tips": ["learning tips"]
+        }
+      `;
+
+      const result = await this.model.generateContent(prompt);
+      const response = await result.response;
+      const text = response.text();
+      
+      try {
+        const jsonMatch = text.match(/```json\n([\s\S]*?)\n```/) || text.match(/```\n([\s\S]*?)\n```/);
+        const jsonText = jsonMatch ? jsonMatch[1] : text;
+        return JSON.parse(jsonText);
+      } catch (parseError) {
+        return this.parseResourceRecommendations(missingSkills);
+      }
+    } catch (error) {
+      console.error('Gemini resource recommendation error:', error);
+      throw new Error('Failed to generate resource recommendations');
     }
   }
 
@@ -300,6 +424,7 @@ class GeminiService {
     return {
       title: "Daily Technical Challenge",
       description: "Test your technical knowledge",
+      type: "technical", // Add the required type field
       question: "What is the time complexity of binary search?",
       options: ["O(n)", "O(log n)", "O(n²)", "O(1)"],
       correctAnswer: "O(log n)",
@@ -308,6 +433,72 @@ class GeminiService {
       skills: ["Data Structures", "Algorithms"],
       timeLimit: 15,
       points: 10
+    };
+  }
+
+  parsePYQFromText(text, companyName) {
+    // Fallback questions if parsing fails
+    return [
+      {
+        question: `Describe your experience with the technologies mentioned in the job description.`,
+        type: "technical",
+        category: "General",
+        difficulty: "medium",
+        hints: ["Focus on specific projects", "Mention measurable outcomes"],
+        expectedApproach: "Use STAR method to structure your answer",
+        tags: [companyName, "experience"]
+      },
+      {
+        question: `Why do you want to work at ${companyName}?`,
+        type: "company",
+        category: "Culture Fit",
+        difficulty: "easy",
+        hints: ["Research company values", "Align with your career goals"],
+        expectedApproach: "Show genuine interest and knowledge about the company",
+        tags: [companyName, "motivation"]
+      },
+      {
+        question: "Explain a challenging bug you fixed and your debugging approach.",
+        type: "technical",
+        category: "Problem Solving",
+        difficulty: "medium",
+        hints: ["Describe the problem clearly", "Explain your systematic approach"],
+        expectedApproach: "Walk through your debugging methodology step by step",
+        tags: ["debugging", "problem-solving"]
+      }
+    ];
+  }
+
+  parseResourceRecommendations(missingSkills) {
+    const resources = {};
+    missingSkills.forEach(skill => {
+      resources[skill] = {
+        courses: [
+          { name: `${skill} Complete Course`, platform: "Udemy", url: "#", duration: "20 hours", level: "beginner" }
+        ],
+        videos: [
+          { title: `${skill} Tutorial`, channel: "freeCodeCamp", url: "#" }
+        ],
+        documentation: [
+          { name: `Official ${skill} Docs`, url: "#" }
+        ],
+        practice: [
+          { name: "LeetCode", url: "https://leetcode.com", description: `Practice ${skill} problems` }
+        ],
+        estimatedTime: "2-3 weeks",
+        priority: "high"
+      };
+    });
+
+    return {
+      learningPath: missingSkills,
+      resources,
+      totalEstimatedTime: `${missingSkills.length * 3} weeks`,
+      tips: [
+        "Start with fundamentals",
+        "Practice daily",
+        "Build projects to reinforce learning"
+      ]
     };
   }
 }

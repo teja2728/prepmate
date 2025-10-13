@@ -3,12 +3,13 @@ const User = require('../models/User');
 const Resource = require('../models/Resource');
 const auth = require('../middleware/auth');
 const scraperService = require('../utils/scraper');
+const geminiService = require('../utils/gemini');
 const router = express.Router();
 
 // Get recommended resources based on missing skills
 router.post('/recommend', auth, async (req, res) => {
   try {
-    const { missingSkills, category } = req.body;
+    const { missingSkills, category, targetRole } = req.body;
 
     if (!missingSkills || !Array.isArray(missingSkills)) {
       return res.status(400).json({
@@ -17,48 +18,93 @@ router.post('/recommend', auth, async (req, res) => {
       });
     }
 
-    const allResources = [];
-
-    // Scrape resources for each missing skill
-    for (const skill of missingSkills.slice(0, 3)) { // Limit to 3 skills to avoid timeout
-      try {
-        // Scrape from different sources
-        const [w3schoolsResources, gfgResources, youtubeResources] = await Promise.all([
-          scraperService.scrapeW3Schools(skill),
-          scraperService.scrapeGeeksforGeeks(skill),
-          scraperService.scrapeYouTube(skill)
-        ]);
-
-        allResources.push(...w3schoolsResources, ...gfgResources, ...youtubeResources);
-      } catch (error) {
-        console.error(`Error scraping resources for ${skill}:`, error);
-      }
-    }
+    // Use Gemini AI to generate resource recommendations
+    const aiRecommendations = await geminiService.generateResourceRecommendations(
+      missingSkills,
+      targetRole || 'Software Developer'
+    );
 
     // Save resources to database
     const savedResources = [];
-    for (const resource of allResources) {
-      try {
-        const existingResource = await Resource.findOne({ url: resource.url });
-        if (!existingResource) {
-          const newResource = new Resource(resource);
-          await newResource.save();
-          savedResources.push(newResource);
-        } else {
-          savedResources.push(existingResource);
+    for (const skillName in aiRecommendations.resources) {
+      const skillResources = aiRecommendations.resources[skillName];
+
+      // Save courses
+      if (skillResources.courses) {
+        for (const course of skillResources.courses) {
+          try {
+            const resourceData = {
+              title: course.name,
+              url: course.url || '#',
+              snippet: `Course on ${skillName} from ${course.platform}`,
+              source: course.platform,
+              tags: [skillName, 'course', 'tutorial'],
+              recommendedFor: [req.user._id],
+              estTimeMin: parseInt(course.duration) || 60,
+              metadata: {
+                level: course.level,
+                platform: course.platform,
+                type: 'course'
+              }
+            };
+
+            const existingResource = await Resource.findOne({ url: resourceData.url });
+            if (!existingResource) {
+              const newResource = new Resource(resourceData);
+              await newResource.save();
+              savedResources.push(newResource);
+            } else {
+              savedResources.push(existingResource);
+            }
+          } catch (error) {
+            console.error('Error saving course resource:', error);
+          }
         }
-      } catch (error) {
-        console.error('Error saving resource:', error);
+      }
+
+      // Save videos
+      if (skillResources.videos) {
+        for (const video of skillResources.videos) {
+          try {
+            const resourceData = {
+              title: video.title,
+              url: video.url || '#',
+              snippet: `Video tutorial on ${skillName} by ${video.channel}`,
+              source: 'YouTube',
+              tags: [skillName, 'video', 'tutorial'],
+              recommendedFor: [req.user._id],
+              estTimeMin: 30,
+              metadata: {
+                channel: video.channel,
+                type: 'video'
+              }
+            };
+
+            const existingResource = await Resource.findOne({ url: resourceData.url });
+            if (!existingResource) {
+              const newResource = new Resource(resourceData);
+              await newResource.save();
+              savedResources.push(newResource);
+            } else {
+              savedResources.push(existingResource);
+            }
+          } catch (error) {
+            console.error('Error saving video resource:', error);
+          }
+        }
       }
     }
 
     res.json({
       success: true,
-      message: 'Resources recommended successfully',
+      message: 'AI-powered resources recommended successfully',
       data: {
         resources: savedResources,
         totalResources: savedResources.length,
-        skillsCovered: missingSkills
+        skillsCovered: missingSkills,
+        learningPath: aiRecommendations.learningPath,
+        totalEstimatedTime: aiRecommendations.totalEstimatedTime,
+        tips: aiRecommendations.tips
       }
     });
   } catch (error) {

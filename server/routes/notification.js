@@ -190,6 +190,7 @@ router.get('/challenge/daily', auth, async (req, res) => {
 
       challenge = new Challenge({
         ...challengeData,
+        type: randomType, // Ensure type is set correctly
         date: today,
         isActive: true
       });
